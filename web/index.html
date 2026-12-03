@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escape from Proxima 5</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10131a; }
+  #terminal { height: 100%; padding: 6px; box-sizing: border-box; position: relative; }
+  #boot { padding: 14px; color: #6b7280; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div id="terminal"><div id="boot">loading Escape from Proxima 5...</div></div>
+<script>
+  // Nothing is kept in the browser: a page on a shared origin must not leave
+  // preferences or files behind.
+  window.WEBSH_PERSIST = false;
+</script>
+<script src="wasm_exec.js"></script>
+<script>
+  const go = new Go();
+  const boot = document.getElementById("boot");
+  // A host that does not serve .wasm as application/wasm breaks streaming,
+  // so that case falls back to reading the bytes.
+  const load = (url) => fetch(url).then((resp) =>
+    WebAssembly.instantiateStreaming(resp.clone(), go.importObject)
+      .catch(() => resp.arrayBuffer().then((b) => WebAssembly.instantiate(b, go.importObject))));
+  load("proxima5.wasm")
+    .then((r) => { boot.remove(); return go.run(r.instance); })
+    .catch((e) => { boot.textContent = "failed to load: " + e; });
+
+  // In an iframe keys reach the page only after it has focus, so the terminal
+  // takes it on load, on any click and whenever the window is focused.
+  const terminalInput = () => document.querySelector(".xterm-helper-textarea");
+  const focusTerminal = () => {
+    const t = terminalInput();
+    if (t) t.focus({ preventScroll: true });
+  };
+  window.addEventListener("load", () => { window.focus(); setTimeout(focusTerminal, 300); });
+  window.addEventListener("focus", focusTerminal);
+  document.addEventListener("pointerdown", () => setTimeout(focusTerminal, 0));
+  let lastKey = 0;
+  document.addEventListener("keydown", () => { lastKey = Date.now(); focusTerminal(); }, true);
+
+  // Focus has been seen to leave the terminal when a full-screen program ends
+  // and the next screen starts. A blur right after a key the terminal took was
+  // not the viewer going elsewhere, so the terminal asks for focus again once
+  // the screen has settled. A blur long after a key is left alone, so clicking
+  // the page around the game still works.
+  document.addEventListener("focusout", (e) => {
+    if (!e.target.classList || !e.target.classList.contains("xterm-helper-textarea")) return;
+    if (Date.now() - lastKey > 1500) return;
+    console.warn("terminal lost focus after a key; related target:", e.relatedTarget, "hasFocus:", document.hasFocus());
+    [0, 100, 400, 1000].forEach((ms) => setTimeout(focusTerminal, ms));
+  }, true);
+</script>
+</body>
+</html>

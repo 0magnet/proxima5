@@ -1,0 +1,51 @@
+name: itch
+
+# Build the browser port (web/) and push it to itch.io, where it is
+# magnetosphere/proxima5 on the html channel. Without the BUTLER_API_KEY
+# secret the build still runs and the push is skipped.
+on:
+  push:
+    branches: [0magnet]
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'web/**'
+      - 'scripts/tinygo-toolchain.sh'
+      - '.github/workflows/itch.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: itch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  itch:
+    runs-on: ubuntu-latest
+    env:
+      BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+          cache: false
+
+      # The 0magnet/tinygo toolchain (develop), as the other demos build with.
+      - name: install TinyGo
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/tinygo.tar.gz" https://github.com/0magnet/tinygo/releases/download/toolchain/tinygo.linux-amd64.tar.gz
+          tar -xzf "$RUNNER_TEMP/tinygo.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/tinygo/bin" >> "$GITHUB_PATH"
+
+      - name: build
+        run: sh web/build.sh "$RUNNER_TEMP/itch"
+
+      - name: push to itch.io
+        if: env.BUTLER_API_KEY != ''
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
+          chmod +x "$RUNNER_TEMP/butler/butler"
+          "$RUNNER_TEMP/butler/butler" push "$RUNNER_TEMP/itch" magnetosphere/proxima5:html --userversion "${GITHUB_SHA::7}"
